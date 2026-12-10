@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>保良局莊啟程小學｜立體幾何 PRO — 小五：立體的截面</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Noto Sans TC', 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 60% 40%, #10203a 0%, #070d19 65%, #030712 100%);
+      color: #f8fafc;
+    }
+    .studio-grid {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background-image:
+        linear-gradient(rgba(56, 189, 248, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
+      background-size: 44px 44px;
+    }
+    #webcamVideo {
+      position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover;
+      transform: scaleX(-1); opacity: 0; transition: opacity 0.45s ease; z-index: 1;
+    }
+    #webcamVideo.active { opacity: 1; }
+    #webcamVideo.rear-cam { transform: scaleX(1); }
+    #handCanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+    #threeContainer { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 3; cursor: grab; touch-action: none; }
+    #threeContainer:active { cursor: grabbing; }
+    .glass-panel {
+      background: rgba(10, 18, 34, 0.80); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .glass-pill {
+      background: rgba(10, 18, 34, 0.76); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.26);
+    }
+    input[type="range"].neon-slider {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+      border-radius: 999px; background: rgba(148, 163, 184, 0.25); outline: none;
+    }
+    input[type="range"].neon-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: #10b981; border: 2px solid #ecfdf5; box-shadow: 0 0 10px rgba(16, 185, 129, 0.7);
+      cursor: pointer; transition: transform 0.15s ease;
+    }
+    input[type="range"].neon-slider::-webkit-slider-thumb:hover { transform: scale(1.18); }
+    .pro-badge { background: linear-gradient(135deg, #f97316, #ea580c); box-shadow: 0 0 14px rgba(249, 115, 22, 0.55); }
+    .cta-green {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35); transition: all 0.2s ease;
+    }
+    .cta-green:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .cta-green:active { transform: translateY(0); }
+    .goal-chip { transition: all 0.3s ease; }
+    .goal-chip.achieved {
+      background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.7);
+      color: #6ee7b7; box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+    }
+    .gesture-card { transition: all 0.25s ease; }
+    .gesture-card.active-gesture {
+      border-color: rgba(52, 211, 153, 0.9); background: rgba(16, 185, 129, 0.2);
+      box-shadow: 0 0 22px rgba(16, 185, 129, 0.35); transform: translateY(-2px);
+    }
+    .hud-scroll::-webkit-scrollbar { width: 4px; }
+    .hud-scroll::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 4px; }
+    #toast { transition: opacity 0.3s ease, transform 0.3s ease; }
+  </style>
+</head>
+<body>
+  <div class="studio-grid"></div>
+  <video id="webcamVideo" autoplay playsinline webkit-playsinline muted></video>
+  <canvas id="handCanvas"></canvas>
+  <div id="threeContainer"></div>
+
+  <!-- Top-Right Classroom Controls Bar -->
+  <div class="fixed top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-2 max-w-[66vw]">
+    <div class="glass-pill rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 text-xs sm:text-sm">
+      <span class="text-sky-300 font-medium hidden sm:inline">立體：</span>
+      <select id="solidSelect" class="bg-transparent text-white font-semibold focus:outline-none cursor-pointer pr-1">
+        <optgroup label="正多面體" class="bg-slate-900 text-sky-300">
+          <option value="cube" class="bg-slate-900 text-white">正方體</option>
+          <option value="octahedron" class="bg-slate-900 text-white">正八面體</option>
+        </optgroup>
+        <optgroup label="角柱體 (Prisms)" class="bg-slate-900 text-sky-300">
+          <option value="prism" class="bg-slate-900 text-white">正三角柱</option>
+          <option value="prism4" class="bg-slate-900 text-white">四角柱（長方體）</option>
+          <option value="prism5" class="bg-slate-900 text-white">正五角柱</option>
+          <option value="prism6" class="bg-slate-900 text-white">正六角柱</option>
+        </optgroup>
+        <optgroup label="角錐體 (Pyramids)" class="bg-slate-900 text-sky-300">
+          <option value="tetrahedron" class="bg-slate-900 text-white">正三角錐（正四面體）</option>
+          <option value="pyramid4" class="bg-slate-900 text-white">正四角錐</option>
+          <option value="pyramid5" class="bg-slate-900 text-white">正五角錐</option>
+          <option value="pyramid6" class="bg-slate-900 text-white">正六角錐</option>
+        </optgroup>
+        <optgroup label="曲面立體 (Curved)" class="bg-slate-900 text-sky-300">
+          <option value="sphere" class="bg-slate-900 text-white">球體</option>
+          <option value="cylinder" class="bg-slate-900 text-white">圓柱體</option>
+          <option value="cone" class="bg-slate-900 text-white">圓錐體</option>
+        </optgroup>
+      </select>
+    </div>
+
+    <button id="togglePlaneBtn" type="button" class="glass-pill hover:bg-sky-500/20 text-sky-200 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-medium transition flex items-center gap-1.5" title="顯示或隱藏切割平面">
+      <span>🔪</span><span class="hidden lg:inline">顯示切面</span>
+    </button>
+
+    <button id="quizToggleBtn" type="button" class="glass-pill hover:bg-amber-500/20 border-amber-400/40 text-amber-200 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5" title="開啟課堂問答測驗">
+      <span>📝</span><span class="hidden sm:inline">課堂測驗</span>
+      <span id="quizMiniScore" class="text-[10px] font-mono bg-amber-500/25 text-amber-200 px-1.5 py-0.5 rounded-md">0/8</span>
+    </button>
+
+    <button id="openTutorialBtn" type="button" class="glass-pill hover:bg-emerald-500/20 text-emerald-200 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-medium transition flex items-center gap-1.5" title="查看 AR 手勢教學">
+      <span>🖐️</span><span class="hidden lg:inline">手勢教學</span>
+    </button>
+
+    <button id="switchCameraBtn" type="button" class="glass-pill hover:bg-sky-500/20 text-sky-200 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-medium transition hidden items-center gap-1.5" title="切換前置／後置鏡頭">
+      <span>🔄</span><span class="hidden xl:inline">切換鏡頭</span>
+    </button>
+
+    <button id="toggleSkeletonBtn" type="button" class="glass-pill hover:bg-sky-500/20 text-slate-300 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-medium transition hidden items-center gap-1.5" title="顯示或隱藏手部骨架">
+      <span>🦴</span><span class="hidden xl:inline">手部骨架</span>
+    </button>
+
+    <button id="cameraToggleBtn" type="button" class="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold rounded-xl px-3.5 py-1.5 text-xs sm:text-sm shadow-lg shadow-sky-500/30 transition flex items-center gap-1.5">
+      <span id="cameraIcon">📷</span><span id="cameraBtnText">開啟鏡頭 (AR手勢)</span>
+    </button>
+  </div>
+
+  <!-- Left Floating HUD -->
+  <aside class="fixed top-3 left-3 z-20 w-[275px] sm:w-[315px] max-h-[calc(100vh-56px)] flex flex-col gap-2 pointer-events-none">
+    <div class="pointer-events-auto pl-1">
+      <div class="text-[11px] sm:text-xs font-bold tracking-wider text-amber-300 drop-shadow mb-0.5">保良局莊啟程小學</div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-300 text-base">◺</span>
+        <h1 class="text-xl sm:text-2xl font-black tracking-wide text-white drop-shadow">立體幾何</h1>
+        <span class="pro-badge text-[10px] font-extrabold tracking-wider text-white px-2 py-0.5 rounded-md uppercase">PRO</span>
+        <button id="collapseHudBtn" type="button" class="ml-auto glass-pill text-slate-300 hover:text-white text-xs px-2 py-1 rounded-lg sm:hidden" aria-label="收合面板">收合</button>
+      </div>
+      <p class="text-xs sm:text-sm text-sky-200/90 mt-0.5 font-medium tracking-wide">年級：小五 ｜ 課題：立體的截面</p>
+    </div>
+
+    <div id="hudCard" class="glass-panel rounded-2xl p-3.5 sm:p-4 pointer-events-auto overflow-y-auto hud-scroll space-y-3">
+      <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-700/70">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">當前截面</div>
+          <div id="sectionNameDisplay" class="text-xl sm:text-2xl font-extrabold text-emerald-400 drop-shadow-[0_0_10px_rgba(52,211,153,0.45)] leading-tight mt-0.5">三角形</div>
+        </div>
+        <div class="text-right">
+          <div id="gestureStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800/90 border border-slate-600/60 text-sky-300">
+            <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+            <span id="gestureStatusText">滑鼠互動模式</span>
+          </div>
+          <div id="vertexCountText" class="text-[11px] text-slate-400 mt-1">頂點數：3｜邊數：3</div>
+        </div>
+      </div>
+
+      <div class="space-y-1.5 text-xs sm:text-[13px] text-slate-200">
+        <div class="flex items-center gap-2"><span class="w-5 text-center text-amber-400">✂️</span><span><strong class="text-amber-300">切割模式：</strong>上下拖曳滑桿 / 滾輪</span></div>
+        <div class="flex items-center gap-2"><span class="w-5 text-center">🖐️</span><span><strong class="text-sky-300">五指張開移動：</strong>平滑旋轉立體</span></div>
+        <div class="flex items-center gap-2"><span class="w-5 text-center">✊</span><span><strong class="text-emerald-300">握拳上下拖曳：</strong>升降切割平面</span></div>
+        <div class="flex items-center gap-2"><span class="w-5 text-center">✌️</span><span><strong class="text-purple-300">兩指左右移動：</strong>傾斜切割角度</span></div>
+      </div>
+
+      <div class="bg-slate-900/60 rounded-xl p-2.5 border border-slate-700/60">
+        <div class="flex items-center justify-between text-xs mb-1.5">
+          <span class="text-slate-300 font-medium">切面位置（升降切割）</span>
+          <span id="sliceOffsetVal" class="font-mono text-emerald-300 font-semibold">0.48</span>
+        </div>
+        <input id="sliceSlider" type="range" min="-1.55" max="1.55" step="0.01" value="0.48" class="neon-slider" />
+      </div>
+
+      <button id="toggleTiltPanelBtn" type="button" class="cta-green w-full py-2.5 px-4 rounded-xl text-white font-bold text-sm flex items-center justify-center gap-2">
+        <span>📐</span><span>調整切面傾斜角</span><span id="tiltChevron" class="text-xs ml-1 transition-transform">▼</span>
+      </button>
+
+      <div id="tiltPanel" class="hidden space-y-2.5 bg-slate-900/70 rounded-xl p-3 border border-emerald-500/25">
+        <div>
+          <div class="flex justify-between text-xs text-slate-300 mb-1"><span>俯仰角 (Pitch)</span><span id="pitchVal" class="font-mono text-sky-300">35°</span></div>
+          <input id="pitchSlider" type="range" min="-90" max="90" step="1" value="35" class="neon-slider" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs text-slate-300 mb-1"><span>翻滾角 (Roll)</span><span id="rollVal" class="font-mono text-sky-300">45°</span></div>
+          <input id="rollSlider" type="range" min="-90" max="90" step="1" value="45" class="neon-slider" />
+        </div>
+        <div class="pt-1 border-t border-slate-700/70">
+          <div class="text-[11px] text-slate-400 mb-1.5 font-medium">課堂示範快捷預設（正方體）：</div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" data-preset="triangle" class="preset-btn bg-slate-800 hover:bg-emerald-600/30 border border-slate-600/60 hover:border-emerald-400/60 text-xs py-1.5 rounded-lg text-slate-200 transition">三角形</button>
+            <button type="button" data-preset="square" class="preset-btn bg-slate-800 hover:bg-emerald-600/30 border border-slate-600/60 hover:border-emerald-400/60 text-xs py-1.5 rounded-lg text-slate-200 transition">正方形</button>
+            <button type="button" data-preset="rectangle" class="preset-btn bg-slate-800 hover:bg-emerald-600/30 border border-slate-600/60 hover:border-emerald-400/60 text-xs py-1.5 rounded-lg text-slate-200 transition">長方形</button>
+            <button type="button" data-preset="trapezoid" class="preset-btn bg-slate-800 hover:bg-emerald-600/30 border border-slate-600/60 hover:border-emerald-400/60 text-xs py-1.5 rounded-lg text-slate-200 transition">梯形</button>
+            <button type="button" data-preset="pentagon" class="preset-btn bg-slate-800 hover:bg-emerald-600/30 border border-slate-600/60 hover:border-emerald-400/60 text-xs py-1.5 rounded-lg text-slate-200 transition">五邊形</button>
+            <button type="button" data-preset="hexagon" class="preset-btn bg-slate-800 hover:bg-emerald-600/30 border border-slate-600/60 hover:border-emerald-400/60 text-xs py-1.5 rounded-lg text-slate-200 transition">正六邊形</button>
+          </div>
+        </div>
+        <button id="resetViewBtn" type="button" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-slate-600/50 transition">↺ 重設視角與立體</button>
+      </div>
+
+      <div class="bg-slate-900/75 rounded-xl p-2.5 border border-sky-500/20 text-xs leading-relaxed">
+        <div class="flex items-center gap-1.5 font-bold text-amber-300 mb-1"><span>💡</span><span>教學目標</span></div>
+        <p class="text-slate-300 mb-2">嘗試旋轉立體和切面，找出以下截面形狀：</p>
+        <div class="flex flex-wrap gap-1.5">
+          <span id="goal-triangle" class="goal-chip px-2 py-0.5 rounded-md border border-slate-600/80 bg-slate-800/80 text-slate-300 text-[11px] font-semibold">○ 三角形</span>
+          <span id="goal-square" class="goal-chip px-2 py-0.5 rounded-md border border-slate-600/80 bg-slate-800/80 text-slate-300 text-[11px] font-semibold">○ 正方形</span>
+          <span id="goal-hexagon" class="goal-chip px-2 py-0.5 rounded-md border border-slate-600/80 bg-slate-800/80 text-slate-300 text-[11px] font-semibold">○ 正六邊形</span>
+          <span id="goal-circle" class="goal-chip px-2 py-0.5 rounded-md border border-slate-600/80 bg-slate-800/80 text-slate-300 text-[11px] font-semibold">○ 圓形</span>
+          <span id="goal-ellipse" class="goal-chip px-2 py-0.5 rounded-md border border-slate-600/80 bg-slate-800/80 text-slate-300 text-[11px] font-semibold">○ 橢圓形</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Floating Classroom Quiz Drawer -->
+  <section id="quizPanel" class="hidden fixed top-16 right-3 w-[310px] sm:w-[360px] max-h-[calc(100vh-220px)] glass-panel rounded-2xl p-4 flex-col gap-3 overflow-y-auto hud-scroll border-amber-400/40" style="z-index: 25;">
+    <div class="flex items-center justify-between pb-2 border-b border-slate-700/70">
+      <div class="flex items-center gap-2">
+        <span class="text-lg">📝</span>
+        <div>
+          <h2 class="text-sm sm:text-base font-extrabold text-amber-300 leading-tight">課堂截面小測驗</h2>
+          <div id="quizProgressText" class="text-[11px] text-slate-400">題目 1 / 8・得分：0</div>
+        </div>
+      </div>
+      <button id="closeQuizBtn" type="button" class="text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700 w-7 h-7 rounded-lg flex items-center justify-center text-sm transition" aria-label="關閉測驗">✕</button>
+    </div>
+
+    <div id="quizQuestionArea" class="space-y-2.5">
+      <div class="flex items-center gap-1.5">
+        <span id="quizSolidTag" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-200">正方體</span>
+      </div>
+      <p id="quizQuestionText" class="text-sm font-semibold text-white leading-relaxed"></p>
+      <div id="quizOptionsList" class="space-y-1.5"></div>
+      <div id="quizFeedbackBox" class="hidden rounded-xl p-2.5 text-xs leading-relaxed border">
+        <div id="quizFeedbackTitle" class="font-bold mb-1"></div>
+        <p id="quizExplanationText" class="text-slate-200"></p>
+      </div>
+      <div class="flex items-center gap-2 pt-1">
+        <button id="quizDemoBtn" type="button" class="flex-1 bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 text-xs font-bold py-2 px-2.5 rounded-xl transition flex items-center justify-center gap-1">
+          <span>🔍</span><span>在 3D 中示範驗證</span>
+        </button>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-700/60">
+        <button id="quizPrevBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 disabled:opacity-40 transition">← 上一題</button>
+        <button id="quizResetBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800/60 hover:bg-slate-700 text-[11px] text-slate-400 hover:text-white transition">重做</button>
+        <button id="quizNextBtn" type="button" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">下一題 →</button>
+      </div>
+    </div>
+
+    <div id="quizSummaryArea" class="hidden text-center py-3 space-y-3">
+      <div class="text-4xl">🏆</div>
+      <div class="text-lg font-extrabold text-amber-300">測驗完成！</div>
+      <div id="quizFinalScoreText" class="text-2xl font-black text-emerald-400">8 / 8</div>
+      <p id="quizFinalComment" class="text-xs text-slate-300 leading-relaxed"></p>
+      <button id="quizRestartFromSummaryBtn" type="button" class="cta-green w-full py-2 rounded-xl text-white text-sm font-bold">↺ 重新挑戰測驗</button>
+    </div>
+  </section>
+
+  <!-- AR Mode Live Gesture Dock -->
+  <div id="arLiveDock" class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-2xl px-3.5 py-2 items-center gap-3 text-xs">
+    <div id="dock-open" class="flex items-center gap-1.5 px-2 py-1 rounded-lg transition text-slate-300"><span class="text-base">🖐️</span><span>五指旋轉</span></div>
+    <div class="w-px h-4 bg-slate-700"></div>
+    <div id="dock-fist" class="flex items-center gap-1.5 px-2 py-1 rounded-lg transition text-slate-300"><span class="text-base">✊</span><span>握拳升降切面</span></div>
+    <div class="w-px h-4 bg-slate-700"></div>
+    <div id="dock-peace" class="flex items-center gap-1.5 px-2 py-1 rounded-lg transition text-slate-300"><span class="text-base">✌️</span><span>兩指傾斜切面</span></div>
+  </div>
+
+  <!-- Bottom-Right 2D Projection Card -->
+  <div class="fixed bottom-3 right-3 z-20 glass-panel rounded-2xl p-3 w-[168px] sm:w-[196px]">
+    <div class="flex items-center justify-between mb-1.5">
+      <span class="text-[11px] font-bold text-sky-300 tracking-wide">2D 真實截面投影</span>
+      <span id="areaRatioBadge" class="text-[10px] font-mono text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded">3 邊</span>
+    </div>
+    <canvas id="section2DCanvas" width="172" height="136" class="w-full h-[116px] sm:h-[132px] rounded-xl bg-slate-950/75 border border-slate-700/60"></canvas>
+  </div>
+
+  <!-- AR Gesture Tutorial Modal -->
+  <div id="arTutorialModal" class="hidden fixed inset-0 z-40 items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+    <div class="glass-panel rounded-3xl max-w-2xl w-full p-5 sm:p-6 space-y-4 border-sky-400/40 relative overflow-y-auto max-h-[90vh]">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-bold mb-1.5">
+            <span>📷</span><span>AR 鏡頭手勢操作教學</span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-black text-white">如何用手勢控制立體與切面？</h2>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1">對著鏡頭做出以下三種手勢即可即時隔空操控；開啟鏡頭後可立即於下方試做測試！</p>
+        </div>
+        <button id="closeTutorialTopBtn" type="button" class="text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700 w-8 h-8 rounded-xl flex items-center justify-center transition" aria-label="關閉教學">✕</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div id="tut-card-open" class="gesture-card rounded-2xl p-3.5 bg-slate-900/75 border border-slate-700/80 space-y-2">
+          <div class="flex items-center justify-between"><span class="text-3xl">🖐️</span><span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">旋轉立體</span></div>
+          <h3 class="text-sm font-extrabold text-white">五指張開並移動</h3>
+          <p class="text-xs text-slate-300 leading-relaxed">張開手掌並上下左右移動，即可 360° 平滑轉動 3D 立體圖形，讓學生從不同角度觀察。</p>
+        </div>
+        <div id="tut-card-fist" class="gesture-card rounded-2xl p-3.5 bg-slate-900/75 border border-slate-700/80 space-y-2">
+          <div class="flex items-center justify-between"><span class="text-3xl">✊</span><span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">升降切面</span></div>
+          <h3 class="text-sm font-extrabold text-white">握拳上下拖曳</h3>
+          <p class="text-xs text-slate-300 leading-relaxed">握緊拳頭並向上或向下移動，即可升降綠色切割平面，觀察截面由小變大與形狀演變。</p>
+        </div>
+        <div id="tut-card-peace" class="gesture-card rounded-2xl p-3.5 bg-slate-900/75 border border-slate-700/80 space-y-2">
+          <div class="flex items-center justify-between"><span class="text-3xl">✌️</span><span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300">傾斜切面</span></div>
+          <h3 class="text-sm font-extrabold text-white">舉起兩指左右移動</h3>
+          <p class="text-xs text-slate-300 leading-relaxed">比出剪刀手（食指與中指伸直）並上下左右移動，即可即時傾斜切面角度（俯仰／翻滾）。</p>
+        </div>
+      </div>
+      <div class="rounded-2xl p-3 bg-slate-900/80 border border-sky-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 text-slate-200"><span class="text-base">💡</span><span><strong>課堂小貼士：</strong>保持單手在鏡頭前約 40–80 cm、光線充足，辨識最穩定。</span></div>
+        <div id="modalLiveGestureTag" class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-600 text-sky-300 font-semibold">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span><span>等待手勢偵測</span>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
+        <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input id="dontShowTutorialChk" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-0" />
+          <span>下次進入 AR 模式時不再自動彈出</span>
+        </label>
+        <button id="startArAfterTutorialBtn" type="button" class="cta-green w-full sm:w-auto px-6 py-2.5 rounded-xl text-white font-bold text-sm">開始 AR 互動教學 →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Camera Diagnostic / iPad Help Modal -->
+  <div id="camErrorModal" class="hidden fixed inset-0 z-50 items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass-panel rounded-3xl max-w-md w-full p-5 space-y-3.5 border-rose-400/40">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-2xl">📷</span>
+          <h3 class="text-base sm:text-lg font-extrabold text-rose-300">未能開啟鏡頭（iPad／瀏覽器檢查）</h3>
+        </div>
+        <button id="closeCamErrorBtn" type="button" class="text-slate-400 hover:text-white bg-slate-800/80 w-7 h-7 rounded-lg flex items-center justify-center text-sm">✕</button>
+      </div>
+      <div id="camErrorReason" class="text-xs sm:text-sm text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-xl p-3 leading-relaxed"></div>
+      <ul class="text-xs text-slate-300 space-y-1.5 list-disc pl-4 leading-relaxed">
+        <li><strong>iPad Safari 安全限制：</strong>必須使用 <strong>HTTPS</strong> 網址開啟（不能直接用本機檔案或 Google Sites 內嵌框架存取鏡頭）。</li>
+        <li><strong>檢查權限：</strong>在 iPad「設定 → Safari → 相機」設為「允許」或「詢問」，並在網址列點選「大小 / 網站設定」允許相機。</li>
+        <li><strong>Google Sites 建議：</strong>在 Google Sites 放置外部連結按鈕連到獨立 HTTPS 頁面（如 GitHub Pages），即可在 iPad 全螢幕開啟鏡頭！</li>
+      </ul>
+      <div class="flex gap-2 pt-1">
+        <button id="retryCameraBtn" type="button" class="flex-1 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs sm:text-sm py-2 rounded-xl transition">重新嘗試開啟鏡頭</button>
+        <button id="dismissCamErrorBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm transition">先用觸控模式</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Page Footer Credit -->
+  <footer class="fixed bottom-2.5 left-3 z-20 glass-pill rounded-full px-3.5 py-1 text-[11px] sm:text-xs font-medium text-slate-200 tracking-wide shadow-md pointer-events-auto">
+    設計者：<span class="text-sky-300 font-bold">陳奇恩老師</span>
+  </footer>
+
+  <!-- Toast Banner -->
+  <div id="toast" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 glass-panel px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-sky-100 opacity-0 pointer-events-none translate-y-3">提示訊息</div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const state = {
+        solidType: 'cube', sliceOffset: 0.48, pitchDeg: 35, rollDeg: 45,
+        showPlane: true, showSkeleton: true, cameraActive: false, cameraFacing: 'user',
+        isDragging: false, lastPointer: { x: 0, y: 0 }, rotVelX: 0, rotVelY: 0,
+        targetQuat: new THREE.Quaternion(),
+        achievedGoals: { triangle: false, square: false, hexagon: false, circle: false, ellipse: false },
+        handMode: 'mouse', lastHandPos: null, smoothHandX: 0.5, smoothHandY: 0.5,
+        handStream: null, handsInstance: null, handLoopActive: false, handBusy: false,
+        skipAutoTutorial: false, quizOpen: false, quizIndex: 0, quizAnswers: {}
+      };
+      try { state.skipAutoTutorial = localStorage.getItem('solid_geo_skip_ar_tut') === '1'; } catch (_) {}
+      state.targetQuat.setFromEuler(new THREE.Euler(0.32, -0.58, 0.08, 'YXZ'));
+
+      function buildRegularPrism(sides, rad, halfH, scaleX, scaleZ) {
+        const sx = scaleX || 1, sz = scaleZ || 1, vertices = [];
+        for (let i = 0; i < sides; i++) {
+          const ang = (i * 2 * Math.PI) / sides - Math.PI / 2 + (sides === 4 ? Math.PI / 4 : 0);
+          vertices.push(new THREE.Vector3(Math.cos(ang) * rad * sx, -halfH, Math.sin(ang) * rad * sz));
+        }
+        for (let i = 0; i < sides; i++) {
+          const ang = (i * 2 * Math.PI) / sides - Math.PI / 2 + (sides === 4 ? Math.PI / 4 : 0);
+          vertices.push(new THREE.Vector3(Math.cos(ang) * rad * sx, halfH, Math.sin(ang) * rad * sz));
+        }
+        const edges = [], pos = [];
+        for (let i = 0; i < sides; i++) {
+          const next = (i + 1) % sides;
+          edges.push([i, next], [sides + i, sides + next], [i, sides + i]);
+        }
+        for (let i = 1; i < sides - 1; i++) {
+          pos.push(...vertices[0].toArray(), ...vertices[i + 1].toArray(), ...vertices[i].toArray());
+          pos.push(...vertices[sides].toArray(), ...vertices[sides + i].toArray(), ...vertices[sides + i + 1].toArray());
+        }
+        for (let i = 0; i < sides; i++) {
+          const next = (i + 1) % sides;
+          const b0 = vertices[i], b1 = vertices[next], t0 = vertices[sides + i], t1 = vertices[sides + next];
+          pos.push(...b0.toArray(), ...b1.toArray(), ...t1.toArray(), ...b0.toArray(), ...t1.toArray(), ...t0.toArray());
+        }
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geometry.computeVertexNormals();
+        return { kind: 'polyhedron', vertices, edges, geometry, maxSlice: Math.hypot(rad * Math.max(sx, sz), halfH) };
+      }
+
+      function buildRegularPyramid(sides, rad, halfH) {
+        const vertices = [];
+        for (let i = 0; i < sides; i++) {
+          const ang = (i * 2 * Math.PI) / sides - Math.PI / 2 + (sides === 4 ? Math.PI / 4 : 0);
+          vertices.push(new THREE.Vector3(Math.cos(ang) * rad, -halfH, Math.sin(ang) * rad));
+        }
+        const apexIdx = sides;
+        vertices.push(new THREE.Vector3(0, halfH, 0));
+        const edges = [], pos = [];
+        for (let i = 0; i < sides; i++) {
+          const next = (i + 1) % sides;
+          edges.push([i, next], [i, apexIdx]);
+        }
+        for (let i = 1; i < sides - 1; i++) {
+          pos.push(...vertices[0].toArray(), ...vertices[i + 1].toArray(), ...vertices[i].toArray());
+        }
+        for (let i = 0; i < sides; i++) {
+          const next = (i + 1) % sides;
+          pos.push(...vertices[i].toArray(), ...vertices[next].toArray(), ...vertices[apexIdx].toArray());
+        }
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geometry.computeVertexNormals();
+        return { kind: 'polyhedron', vertices, edges, geometry, maxSlice: Math.hypot(rad, halfH) };
+      }
+
+      function getSolidData(type) {
+        const s = 1.05;
+        if (type === 'cube') {
+          const v = [
+            new THREE.Vector3(-s,-s,-s), new THREE.Vector3(s,-s,-s), new THREE.Vector3(s,s,-s), new THREE.Vector3(-s,s,-s),
+            new THREE.Vector3(-s,-s,s), new THREE.Vector3(s,-s,s), new THREE.Vector3(s,s,s), new THREE.Vector3(-s,s,s)
+          ];
+          const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+          return { kind: 'polyhedron', vertices: v, edges, geometry: new THREE.BoxGeometry(s*2, s*2, s*2), maxSlice: 1.75 };
+        }
+        if (type === 'tetrahedron') {
+          const a = 1.35 / Math.sqrt(3);
+          const v = [new THREE.Vector3(a,a,a), new THREE.Vector3(a,-a,-a), new THREE.Vector3(-a,a,-a), new THREE.Vector3(-a,-a,a)];
+          const edges = [[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+            ...v[0].toArray(), ...v[2].toArray(), ...v[1].toArray(),
+            ...v[0].toArray(), ...v[1].toArray(), ...v[3].toArray(),
+            ...v[0].toArray(), ...v[3].toArray(), ...v[2].toArray(),
+            ...v[1].toArray(), ...v[2].toArray(), ...v[3].toArray()
+          ], 3));
+          geometry.computeVertexNormals();
+          return { kind: 'polyhedron', vertices: v, edges, geometry, maxSlice: 1.35 };
+        }
+        if (type === 'octahedron') {
+          const r = 1.45;
+          const v = [new THREE.Vector3(r,0,0), new THREE.Vector3(-r,0,0), new THREE.Vector3(0,r,0), new THREE.Vector3(0,-r,0), new THREE.Vector3(0,0,r), new THREE.Vector3(0,0,-r)];
+          const edges = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]];
+          return { kind: 'polyhedron', vertices: v, edges, geometry: new THREE.OctahedronGeometry(r, 0), maxSlice: 1.45 };
+        }
+        if (type === 'prism') return buildRegularPrism(3, 1.25, 1.15);
+        if (type === 'prism4') return buildRegularPrism(4, 1.35, 1.25, 1.05, 0.68);
+        if (type === 'prism5') return buildRegularPrism(5, 1.20, 1.15);
+        if (type === 'prism6') return buildRegularPrism(6, 1.20, 1.15);
+        if (type === 'pyramid4') return buildRegularPyramid(4, 1.40, 1.20);
+        if (type === 'pyramid5') return buildRegularPyramid(5, 1.32, 1.22);
+        if (type === 'pyramid6') return buildRegularPyramid(6, 1.30, 1.22);
+        if (type === 'sphere') return { kind: 'sphere', radius: 1.35, geometry: new THREE.SphereGeometry(1.35, 36, 24), maxSlice: 1.50 };
+        if (type === 'cylinder') return { kind: 'cylinder', radius: 1.05, halfH: 1.25, geometry: new THREE.CylinderGeometry(1.05, 1.05, 2.50, 48, 1), maxSlice: Math.hypot(1.05, 1.25) };
+        if (type === 'cone') return { kind: 'cone', radius: 1.25, halfH: 1.30, geometry: new THREE.ConeGeometry(1.25, 2.60, 48, 1), maxSlice: Math.hypot(1.25, 1.30) };
+        return getSolidData('cube');
+      }
+
+      const container = document.getElementById('threeContainer');
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 0, 6.4);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setClearColor(0x000000, 0);
+      container.appendChild(renderer.domElement);
+
+      scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
+      const d1 = new THREE.DirectionalLight(0x38bdf8, 1.15); d1.position.set(5, 7, 6); scene.add(d1);
+      const d2 = new THREE.DirectionalLight(0x34d399, 0.72); d2.position.set(-5, -4, 4); scene.add(d2);
+
+      const stageGroup = new THREE.Group(); scene.add(stageGroup);
+      function updateStageOffset() {
+        if (window.innerWidth >= 1024) { stageGroup.position.set(state.quizOpen ? 0.25 : 1.05, 0, 0); camera.position.z = 6.3; }
+        else if (window.innerWidth >= 640) { stageGroup.position.set(0.65, -0.1, 0); camera.position.z = 6.9; }
+        else { stageGroup.position.set(0, -0.55, 0); camera.position.z = 7.5; }
+      }
+      updateStageOffset();
+
+      const solidGroup = new THREE.Group();
+      solidGroup.quaternion.copy(state.targetQuat);
+      stageGroup.add(solidGroup);
+
+      const planeGroup = new THREE.Group(); stageGroup.add(planeGroup);
+      const planeGeo = new THREE.PlaneGeometry(4.2, 4.2);
+      const planeMesh = new THREE.Mesh(planeGeo, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.11, side: THREE.DoubleSide, depthWrite: false }));
+      planeMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(planeGeo), new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })));
+      planeGroup.add(planeMesh);
+
+      let sectionFillMesh = null, sectionOutlineLine = null, sectionVertexPoints = null, currentSolidData = null;
+
+      function addCurvedGuides(data) {
+        const lineMat = new THREE.LineBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.65 });
+        if (data.kind === 'sphere') {
+          const r = data.radius;
+          ['xz', 'xy', 'yz'].forEach(axis => {
+            const pts = [];
+            for (let i = 0; i <= 64; i++) {
+              const a = (i / 64) * Math.PI * 2;
+              pts.push(axis === 'xz' ? new THREE.Vector3(Math.cos(a)*r, 0, Math.sin(a)*r)
+                : axis === 'xy' ? new THREE.Vector3(Math.cos(a)*r, Math.sin(a)*r, 0)
+                : new THREE.Vector3(0, Math.sin(a)*r, Math.cos(a)*r));
+            }
+            solidGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+          });
+        } else if (data.kind === 'cylinder') {
+          const r = data.radius, h = data.halfH;
+          [h, -h].forEach(y => {
+            const pts = [];
+            for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a)*r, y, Math.sin(a)*r)); }
+            solidGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+          });
+          for (let i = 0; i < 4; i++) {
+            const a = (i * Math.PI) / 2;
+            solidGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(Math.cos(a)*r,-h,Math.sin(a)*r), new THREE.Vector3(Math.cos(a)*r,h,Math.sin(a)*r)]), lineMat));
+          }
+        } else if (data.kind === 'cone') {
+          const r = data.radius, h = data.halfH, pts = [];
+          for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a)*r, -h, Math.sin(a)*r)); }
+          solidGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+          for (let i = 0; i < 4; i++) {
+            const a = (i * Math.PI) / 2;
+            solidGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,h,0), new THREE.Vector3(Math.cos(a)*r,-h,Math.sin(a)*r)]), lineMat));
+          }
+        }
+      }
+
+      function rebuildSolid(type) {
+        while (solidGroup.children.length > 0) {
+          const c = solidGroup.children[0]; solidGroup.remove(c);
+          if (c.geometry) c.geometry.dispose();
+          if (c.material) { if (Array.isArray(c.material)) c.material.forEach(m => m.dispose()); else c.material.dispose(); }
+        }
+        sectionFillMesh = sectionOutlineLine = sectionVertexPoints = null;
+        currentSolidData = getSolidData(type);
+
+        const faceMat = new THREE.MeshPhongMaterial({
+          color: 0x38bdf8, emissive: 0x0c4a6e, emissiveIntensity: 0.45,
+          transparent: true, opacity: currentSolidData.kind === 'polyhedron' ? 0.22 : 0.26,
+          side: THREE.DoubleSide, depthWrite: false, shininess: 85
+        });
+        solidGroup.add(new THREE.Mesh(currentSolidData.geometry, faceMat));
+
+        if (currentSolidData.kind === 'polyhedron') {
+          solidGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(currentSolidData.geometry, 12), new THREE.LineBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.95 })));
+          const vPos = []; currentSolidData.vertices.forEach(v => vPos.push(v.x, v.y, v.z));
+          const vGeo = new THREE.BufferGeometry(); vGeo.setAttribute('position', new THREE.Float32BufferAttribute(vPos, 3));
+          solidGroup.add(new THREE.Points(vGeo, new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.085, transparent: true, opacity: 0.9 })));
+        } else {
+          addCurvedGuides(currentSolidData);
+        }
+
+        const sl = document.getElementById('sliceSlider');
+        sl.min = (-currentSolidData.maxSlice).toFixed(2);
+        sl.max = currentSolidData.maxSlice.toFixed(2);
+        state.sliceOffset = Math.max(-currentSolidData.maxSlice, Math.min(currentSolidData.maxSlice, state.sliceOffset));
+        sl.value = state.sliceOffset.toFixed(2);
+        document.getElementById('sliceOffsetVal').textContent = state.sliceOffset.toFixed(2);
+        updateCrossSection();
+      }
+
+      function getCuttingPlaneNormalWorld() {
+        return new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(THREE.MathUtils.degToRad(state.pitchDeg), 0, THREE.MathUtils.degToRad(state.rollDeg), 'XYZ')).normalize();
+      }
+
+      function classifyPolygon(pts2D) {
+        const count = pts2D.length;
+        if (count < 3) return { name: '未相交', key: 'none' };
+        const edges = [], lengths = [];
+        for (let i = 0; i < count; i++) {
+          const a = pts2D[i], b = pts2D[(i + 1) % count], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+          edges.push({ x: dx, y: dy, len }); lengths.push(len);
+        }
+        const avgLen = lengths.reduce((acc, v) => acc + v, 0) / count, lenTol = avgLen * 0.075, angTol = 0.09;
+        const eq = (a, b) => Math.abs(a - b) <= lenTol;
+        const par = (e1, e2) => (e1.len > 1e-5 && e2.len > 1e-5) && (Math.abs(e1.x*e2.y - e1.y*e2.x) / (e1.len*e2.len) < angTol);
+        const perp = (e1, e2) => (e1.len > 1e-5 && e2.len > 1e-5) && (Math.abs(e1.x*e2.x + e1.y*e2.y) / (e1.len*e2.len) < angTol);
+
+        if (count === 3) {
+          const [l0, l1, l2] = lengths;
+          if (eq(l0, l1) && eq(l1, l2)) return { name: '等邊三角形', key: 'triangle' };
+          if (eq(l0, l1) || eq(l1, l2) || eq(l0, l2)) return { name: '等腰三角形', key: 'triangle' };
+          return { name: '三角形', key: 'triangle' };
+        }
+        if (count === 4) {
+          const p02 = par(edges[0], edges[2]), p13 = par(edges[1], edges[3]);
+          const allEq = lengths.every(l => eq(l, avgLen)), rAng = perp(edges[0], edges[1]) && perp(edges[1], edges[2]);
+          if (p02 && p13) {
+            if (rAng && allEq) return { name: '正方形', key: 'square' };
+            if (rAng) return { name: '長方形', key: 'rectangle' };
+            if (allEq) return { name: '菱形', key: 'rhombus' };
+            return { name: '平行四邊形', key: 'parallelogram' };
+          }
+          if (p02 || p13) return { name: '梯形', key: 'trapezoid' };
+          return { name: '四邊形', key: 'quad' };
+        }
+        if (count === 5) return { name: lengths.every(l => eq(l, avgLen)) ? '正五邊形' : '五邊形', key: 'pentagon' };
+        if (count === 6) {
+          const reg = lengths.every(l => eq(l, avgLen));
+          return { name: reg ? '正六邊形' : '六邊形', key: reg ? 'hexagon' : 'hexagon_irregular' };
+        }
+        return { name: count + '邊形', key: 'polygon' };
+      }
+
+      function intersectPlaneWithCapCircle(normalL, dL, capY, R) {
+        const lenXZ = Math.hypot(normalL.x, normalL.z);
+        if (lenXZ < 1e-5) return [];
+        const dist = (dL - normalL.y * capY) / lenXZ;
+        if (Math.abs(dist) >= R - 1e-4) return [];
+        const hc = Math.sqrt(Math.max(0, R * R - dist * dist));
+        const ux = normalL.x / lenXZ, uz = normalL.z / lenXZ, tx = -uz, tz = ux;
+        return [new THREE.Vector3(ux*dist + tx*hc, capY, uz*dist + tz*hc), new THREE.Vector3(ux*dist - tx*hc, capY, uz*dist - tz*hc)];
+      }
+
+      function computeSectionGeometry(data, normalL, dL) {
+        if (data.kind === 'polyhedron') {
+          const raw = [], eps = 1e-5;
+          for (let i = 0; i < data.edges.length; i++) {
+            const A = data.vertices[data.edges[i][0]], B = data.vertices[data.edges[i][1]];
+            const sA = normalL.dot(A) - dL, sB = normalL.dot(B) - dL;
+            if (Math.abs(sA) < eps && Math.abs(sB) < eps) raw.push(A.clone(), B.clone());
+            else if (Math.abs(sA) < eps) raw.push(A.clone());
+            else if (Math.abs(sB) < eps) raw.push(B.clone());
+            else if ((sA > 0 && sB < 0) || (sA < 0 && sB > 0)) raw.push(new THREE.Vector3().lerpVectors(A, B, -sA / (sB - sA)));
+          }
+          const pts = [];
+          raw.forEach(p => { if (!pts.some(q => q.distanceTo(p) < 1e-3)) pts.push(p); });
+          return { pts, curved: false, forcedClass: null };
+        }
+        if (data.kind === 'sphere') {
+          const R = data.radius;
+          if (Math.abs(dL) >= R - 0.01) return { pts: [], curved: true, forcedClass: null };
+          const r = Math.sqrt(Math.max(0, R * R - dL * dL)), c = normalL.clone().multiplyScalar(dL);
+          const ref = Math.abs(normalL.y) < 0.9 ? new THREE.Vector3(0,1,0) : new THREE.Vector3(1,0,0);
+          const u = new THREE.Vector3().crossVectors(normalL, ref).normalize(), v = new THREE.Vector3().crossVectors(normalL, u).normalize();
+          const pts = [];
+          for (let i = 0; i < 64; i++) {
+            const a = (i / 64) * Math.PI * 2;
+            pts.push(c.clone().addScaledVector(u, Math.cos(a)*r).addScaledVector(v, Math.sin(a)*r));
+          }
+          return { pts, curved: true, forcedClass: { name: Math.abs(dL) < 0.08 ? '圓形（大圓）' : '圓形', key: 'circle', meta: '曲面截面｜圓形' } };
+        }
+        if (data.kind === 'cylinder') {
+          const R = data.radius, h = data.halfH;
+          if (Math.abs(normalL.y) < 0.025) {
+            const lenXZ = Math.hypot(normalL.x, normalL.z), dist = dL / lenXZ;
+            if (Math.abs(dist) >= R - 0.01) return { pts: [], curved: false, forcedClass: null };
+            const w = Math.sqrt(Math.max(0, R*R - dist*dist)), ux = normalL.x/lenXZ, uz = normalL.z/lenXZ, tx = -uz, tz = ux;
+            const pts = [
+              new THREE.Vector3(ux*dist+tx*w,-h,uz*dist+tz*w), new THREE.Vector3(ux*dist-tx*w,-h,uz*dist-tz*w),
+              new THREE.Vector3(ux*dist-tx*w, h,uz*dist-tz*w), new THREE.Vector3(ux*dist+tx*w, h,uz*dist+tz*w)
+            ];
+            const isSq = Math.abs(w - h) < 0.08;
+            return { pts, curved: false, forcedClass: { name: isSq ? '正方形' : '長方形', key: isSq ? 'square' : 'rectangle', meta: '頂點數：4｜邊數：4' } };
+          }
+          const pts = [];
+          for (let i = 0; i < 96; i++) {
+            const a = (i / 96) * Math.PI * 2, x = Math.cos(a)*R, z = Math.sin(a)*R;
+            const y = (dL - normalL.x*x - normalL.z*z) / normalL.y;
+            if (y >= -h - 1e-4 && y <= h + 1e-4) pts.push(new THREE.Vector3(x, Math.max(-h, Math.min(h, y)), z));
+          }
+          const tP = intersectPlaneWithCapCircle(normalL, dL, h, R), bP = intersectPlaneWithCapCircle(normalL, dL, -h, R);
+          tP.forEach(p => pts.push(p)); bP.forEach(p => pts.push(p));
+          if (pts.length < 3) return { pts: [], curved: true, forcedClass: null };
+          const clipped = (tP.length > 0 || bP.length > 0);
+          const cls = !clipped ? (Math.abs(normalL.y) > 0.99 ? { name: '圓形', key: 'circle', meta: '曲面截面｜圓形' } : { name: '橢圓形', key: 'ellipse', meta: '曲面截面｜橢圓' })
+            : { name: '截斷橢圓（鼓形）', key: 'ellipse_cut', meta: '曲面與底面組合截面' };
+          return { pts, curved: true, forcedClass: cls };
+        }
+        if (data.kind === 'cone') {
+          const R = data.radius, h = data.halfH, B = dL - normalL.y * h;
+          const bP = intersectPlaneWithCapCircle(normalL, dL, -h, R);
+          if (Math.abs(B) < 0.045 && bP.length === 2) {
+            return { pts: [new THREE.Vector3(0, h, 0), bP[0], bP[1]], curved: false, forcedClass: { name: '等腰三角形', key: 'triangle', meta: '頂點數：3｜邊數：3' } };
+          }
+          const pts = [];
+          for (let i = 0; i < 120; i++) {
+            const a = (i / 120) * Math.PI * 2;
+            const A = normalL.x*R*Math.cos(a) - 2*h*normalL.y + normalL.z*R*Math.sin(a);
+            if (Math.abs(A) < 1e-5) continue;
+            const t = B / A;
+            if (t >= 0 && t <= 1) pts.push(new THREE.Vector3(t*R*Math.cos(a), h - 2*h*t, t*R*Math.sin(a)));
+          }
+          bP.forEach(p => pts.push(p));
+          if (pts.length < 3) return { pts: [], curved: true, forcedClass: null };
+          const sinA = R / Math.hypot(R, 2*h), absNy = Math.abs(normalL.y);
+          const cls = bP.length === 0 ? (absNy > 0.99 ? { name: '圓形', key: 'circle', meta: '圓錐曲線｜圓形' } : { name: '橢圓形', key: 'ellipse', meta: '圓錐曲線｜橢圓' })
+            : Math.abs(absNy - sinA) < 0.07 ? { name: '拋物線截面', key: 'parabola', meta: '圓錐曲線｜拋物線' }
+            : absNy < sinA ? { name: '雙曲線截面', key: 'hyperbola', meta: '圓錐曲線｜雙曲線' }
+            : { name: '截斷橢圓', key: 'ellipse_cut', meta: '圓錐斜切底面' };
+          return { pts, curved: true, forcedClass: cls };
+        }
+        return { pts: [], curved: false, forcedClass: null };
+      }
+
+      function markGoalAchieved(k) {
+        if (!Object.prototype.hasOwnProperty.call(state.achievedGoals, k) || state.achievedGoals[k]) return;
+        state.achievedGoals[k] = true;
+        const el = document.getElementById('goal-' + k);
+        const labels = { triangle: '✓ 三角形', square: '✓ 正方形', hexagon: '✓ 正六邊形', circle: '✓ 圓形', ellipse: '✓ 橢圓形' };
+        const names = { triangle: '三角形', square: '正方形', hexagon: '正六邊形', circle: '圓形', ellipse: '橢圓形' };
+        if (el) { el.classList.add('achieved'); el.textContent = labels[k]; }
+        showToast('🎉 已達成教學目標：找出「' + names[k] + '」截面！');
+      }
+
+      const canvas2D = document.getElementById('section2DCanvas'), ctx2D = canvas2D.getContext('2d');
+      function draw2DProjection(pts2D, isCurved) {
+        const w = canvas2D.width, h = canvas2D.height;
+        ctx2D.clearRect(0, 0, w, h);
+        ctx2D.strokeStyle = 'rgba(56, 189, 248, 0.12)'; ctx2D.lineWidth = 1;
+        ctx2D.beginPath(); ctx2D.moveTo(w/2, 0); ctx2D.lineTo(w/2, h); ctx2D.moveTo(0, h/2); ctx2D.lineTo(w, h/2); ctx2D.stroke();
+        if (pts2D.length < 3) {
+          ctx2D.fillStyle = 'rgba(148, 163, 184, 0.7)'; ctx2D.font = '12px "Noto Sans TC", sans-serif';
+          ctx2D.textAlign = 'center'; ctx2D.textBaseline = 'middle'; ctx2D.fillText('尚未切到立體', w/2, h/2);
+          return;
+        }
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        pts2D.forEach(p => { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y; });
+        const scale = Math.min((w - 44) / Math.max(maxX - minX, 0.01), (h - 44) / Math.max(maxY - minY, 0.01));
+        const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+        const mapped = pts2D.map(p => ({ x: w/2 + (p.x - cx) * scale, y: h/2 - (p.y - cy) * scale }));
+        ctx2D.save(); ctx2D.beginPath();
+        mapped.forEach((p, i) => i === 0 ? ctx2D.moveTo(p.x, p.y) : ctx2D.lineTo(p.x, p.y));
+        ctx2D.closePath();
+        const grad = ctx2D.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, 'rgba(52, 211, 153, 0.55)'); grad.addColorStop(1, 'rgba(16, 185, 129, 0.30)');
+        ctx2D.fillStyle = grad; ctx2D.fill();
+        ctx2D.strokeStyle = '#6ee7b7'; ctx2D.lineWidth = 2.2; ctx2D.shadowColor = '#10b981'; ctx2D.shadowBlur = 10; ctx2D.stroke();
+        ctx2D.restore();
+        if (!isCurved) mapped.forEach(p => { ctx2D.beginPath(); ctx2D.arc(p.x, p.y, 3.2, 0, Math.PI*2); ctx2D.fillStyle = '#ecfdf5'; ctx2D.fill(); });
+      }
+
+      function updateCrossSection() {
+        if (!currentSolidData) return;
+        const normalW = getCuttingPlaneNormalWorld();
+        planeGroup.visible = state.showPlane;
+        planeMesh.position.copy(normalW).multiplyScalar(state.sliceOffset);
+        planeMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normalW);
+
+        const invQ = solidGroup.quaternion.clone().invert();
+        const normalL = normalW.clone().applyQuaternion(invQ).normalize();
+        const res = computeSectionGeometry(currentSolidData, normalL, state.sliceOffset);
+        const pts = res.pts;
+
+        [sectionFillMesh, sectionOutlineLine, sectionVertexPoints].forEach(m => {
+          if (m) { solidGroup.remove(m); m.geometry.dispose(); m.material.dispose(); }
+        });
+        sectionFillMesh = sectionOutlineLine = sectionVertexPoints = null;
+
+        if (pts.length < 3) {
+          document.getElementById('sectionNameDisplay').textContent = '未相交';
+          document.getElementById('sectionNameDisplay').className = 'text-xl sm:text-2xl font-extrabold text-slate-400 leading-tight mt-0.5';
+          document.getElementById('vertexCountText').textContent = '尚未切到立體';
+          document.getElementById('areaRatioBadge').textContent = '無';
+          draw2DProjection([], false); return;
+        }
+
+        const centroid = new THREE.Vector3(); pts.forEach(p => centroid.add(p)); centroid.divideScalar(pts.length);
+        const ref = Math.abs(normalL.y) < 0.9 ? new THREE.Vector3(0,1,0) : new THREE.Vector3(1,0,0);
+        const uAxis = new THREE.Vector3().crossVectors(normalL, ref).normalize();
+        const vAxis = new THREE.Vector3().crossVectors(normalL, uAxis).normalize();
+        const proj = pts.map(p => { const rel = p.clone().sub(centroid), x = rel.dot(uAxis), y = rel.dot(vAxis); return { p, x, y, a: Math.atan2(y, x) }; });
+        proj.sort((a, b) => a.a - b.a);
+        const sorted3D = proj.map(i => i.p), sorted2D = proj.map(i => ({ x: i.x, y: i.y }));
+
+        const triPos = [];
+        for (let i = 0; i < sorted3D.length; i++) {
+          const n = (i + 1) % sorted3D.length;
+          triPos.push(centroid.x, centroid.y, centroid.z, sorted3D[i].x, sorted3D[i].y, sorted3D[i].z, sorted3D[n].x, sorted3D[n].y, sorted3D[n].z);
+        }
+        const fillGeo = new THREE.BufferGeometry();
+        fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(triPos, 3));
+        fillGeo.computeVertexNormals();
+        sectionFillMesh = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.78, side: THREE.DoubleSide }));
+        solidGroup.add(sectionFillMesh);
+
+        sectionOutlineLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...sorted3D, sorted3D[0]]), new THREE.LineBasicMaterial({ color: 0x6ee7b7 }));
+        solidGroup.add(sectionOutlineLine);
+
+        if (!res.curved) {
+          const pos = []; sorted3D.forEach(p => pos.push(p.x, p.y, p.z));
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          sectionVertexPoints = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xd1fae5, size: 0.11 }));
+          solidGroup.add(sectionVertexPoints);
+        }
+
+        const cls = res.forcedClass || classifyPolygon(sorted2D);
+        const nameEl = document.getElementById('sectionNameDisplay');
+        nameEl.textContent = cls.name;
+        nameEl.className = 'text-xl sm:text-2xl font-extrabold text-emerald-400 drop-shadow-[0_0_10px_rgba(52,211,153,0.45)] leading-tight mt-0.5';
+        document.getElementById('vertexCountText').textContent = res.curved ? (cls.meta || '曲面截面') : `頂點數：${sorted3D.length}｜邊數：${sorted3D.length}`;
+        document.getElementById('areaRatioBadge').textContent = res.curved ? '曲線' : `${sorted3D.length} 邊`;
+        if (['triangle', 'square', 'hexagon', 'circle', 'ellipse'].includes(cls.key)) markGoalAchieved(cls.key);
+        draw2DProjection(sorted2D, res.curved);
+      }
+
+      function rotateSolidByDelta(dx, dy) {
+        const qY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * 0.008);
+        const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * 0.008);
+        state.targetQuat.premultiply(qY).premultiply(qX).normalize();
+      }
+
+      container.addEventListener('pointerdown', (e) => {
+        state.isDragging = true; state.lastPointer = { x: e.clientX, y: e.clientY };
+        state.rotVelX = state.rotVelY = 0; container.setPointerCapture(e.pointerId);
+      });
+      container.addEventListener('pointermove', (e) => {
+        if (!state.isDragging) return;
+        const dx = e.clientX - state.lastPointer.x, dy = e.clientY - state.lastPointer.y;
+        state.lastPointer = { x: e.clientX, y: e.clientY };
+        state.rotVelX = dx; state.rotVelY = dy; rotateSolidByDelta(dx, dy);
+      });
+      const endDrag = () => { state.isDragging = false; };
+      container.addEventListener('pointerup', endDrag);
+      container.addEventListener('pointercancel', endDrag);
+      container.addEventListener('wheel', (e) => {
+        e.preventDefault(); if (!currentSolidData) return;
+        state.sliceOffset = Math.max(-currentSolidData.maxSlice, Math.min(currentSolidData.maxSlice, state.sliceOffset - Math.sign(e.deltaY) * 0.06));
+        document.getElementById('sliceSlider').value = state.sliceOffset.toFixed(2);
+        document.getElementById('sliceOffsetVal').textContent = state.sliceOffset.toFixed(2);
+        updateCrossSection();
+      }, { passive: false });
+
+      // Webcam & MediaPipe Hands (iPadOS Safari Hardened)
+      const videoEl = document.getElementById('webcamVideo');
+      const handCanvas = document.getElementById('handCanvas'), handCtx = handCanvas.getContext('2d');
+      function resizeHandCanvas() { handCanvas.width = window.innerWidth; handCanvas.height = window.innerHeight; }
+      resizeHandCanvas();
+
+      const HAND_CONNECTIONS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+      function detectHandGesture(lm) {
+        const w = lm[0];
+        const ext = (t, p) => Math.hypot(lm[t].x - w.x, lm[t].y - w.y) > Math.hypot(lm[p].x - w.x, lm[p].y - w.y) * 1.18;
+        const iE = ext(8,6), mE = ext(12,10), rE = ext(16,14), pE = ext(20,18);
+        const tE = Math.hypot(lm[4].x - lm[5].x, lm[4].y - lm[5].y) > Math.hypot(lm[2].x - lm[5].x, lm[2].y - lm[5].y) * 1.15;
+        const cnt = [iE, mE, rE, pE, tE].filter(Boolean).length;
+        if (iE && mE && !rE && !pE) return 'peace';
+        if (cnt >= 4) return 'open';
+        if (cnt <= 1) return 'fist';
+        return 'other';
+      }
+
+      function highlightGestureUI(g) {
+        ['open', 'fist', 'peace'].forEach(k => {
+          const c = document.getElementById('tut-card-' + k);
+          if (c) c.classList.toggle('active-gesture', k === g);
+          const d = document.getElementById('dock-' + k);
+          if (d) d.className = k === g ? 'flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition bg-emerald-500/25 text-emerald-200 font-bold border border-emerald-400/50'
+            : 'flex items-center gap-1.5 px-2 py-1 rounded-lg transition text-slate-300';
+        });
+        const mt = document.getElementById('modalLiveGestureTag');
+        if (mt) {
+          mt.innerHTML = g === 'open' ? '<span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span><span>✓ 偵測到：五指張開（旋轉）</span>'
+            : g === 'fist' ? '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span><span>✓ 偵測到：握拳（升降切面）</span>'
+            : g === 'peace' ? '<span class="w-2 h-2 rounded-full bg-purple-400 animate-ping"></span><span>✓ 偵測到：兩指（傾斜切面）</span>'
+            : '<span class="w-2 h-2 rounded-full bg-slate-400"></span><span>等待手勢偵測...</span>';
+        }
+      }
+
+      function updateGestureBadge(m) {
+        const b = document.getElementById('gestureStatusBadge'), t = document.getElementById('gestureStatusText');
+        const map = {
+          rotate: ['bg-sky-500/25 border-sky-400/70 text-sky-200', '🖐️ 手勢旋轉中'],
+          slice:  ['bg-emerald-500/25 border-emerald-400/70 text-emerald-200', '✊ 握拳切割中'],
+          tilt:   ['bg-purple-500/25 border-purple-400/70 text-purple-200', '✌️ 傾斜切面中'],
+          idle:   ['bg-amber-500/20 border-amber-400/50 text-amber-200', '📷 等待手勢...'],
+          mouse:  ['bg-slate-800/90 border-slate-600/60 text-sky-300', '滑鼠互動模式']
+        };
+        const [cls, txt] = map[m] || map.mouse;
+        b.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ' + cls;
+        t.textContent = txt;
+      }
+
+      function onHandResults(res) {
+        handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+        if (!state.cameraActive) return;
+        if (!res.multiHandLandmarks || !res.multiHandLandmarks.length) {
+          state.lastHandPos = null; updateGestureBadge('idle'); highlightGestureUI(null); return;
+        }
+        const lm = res.multiHandLandmarks[0], g = detectHandGesture(lm);
+        const isMirror = state.cameraFacing === 'user';
+        highlightGestureUI(g);
+
+        if (state.showSkeleton) {
+          const w = handCanvas.width, h = handCanvas.height;
+          handCtx.save();
+          handCtx.strokeStyle = g === 'fist' ? 'rgba(52,211,153,0.85)' : g === 'peace' ? 'rgba(192,132,252,0.88)' : 'rgba(56,189,248,0.85)';
+          handCtx.lineWidth = 2.5;
+          HAND_CONNECTIONS.forEach(([a, b]) => {
+            const xA = (isMirror ? (1 - lm[a].x) : lm[a].x) * w;
+            const xB = (isMirror ? (1 - lm[b].x) : lm[b].x) * w;
+            handCtx.beginPath(); handCtx.moveTo(xA, lm[a].y*h); handCtx.lineTo(xB, lm[b].y*h); handCtx.stroke();
+          });
+          lm.forEach(p => {
+            const px = (isMirror ? (1 - p.x) : p.x) * w;
+            handCtx.beginPath(); handCtx.arc(px, p.y*h, 4, 0, Math.PI*2);
+            handCtx.fillStyle = g === 'fist' ? '#6ee7b7' : g === 'peace' ? '#e9d5ff' : '#bae6fd'; handCtx.fill();
+          });
+          handCtx.restore();
+        }
+
+        const rx = isMirror ? (1 - lm[9].x) : lm[9].x, ry = lm[9].y;
+        if (!state.lastHandPos) { state.smoothHandX = rx; state.smoothHandY = ry; state.lastHandPos = { x: rx, y: ry, gesture: g }; return; }
+        state.smoothHandX += (rx - state.smoothHandX) * 0.35;
+        state.smoothHandY += (ry - state.smoothHandY) * 0.35;
+        const dx = state.smoothHandX - state.lastHandPos.x, dy = state.smoothHandY - state.lastHandPos.y;
+
+        if (g === 'open') {
+          updateGestureBadge('rotate');
+          if (state.lastHandPos.gesture === 'open') rotateSolidByDelta(dx * 520, dy * 460);
+        } else if (g === 'fist') {
+          updateGestureBadge('slice');
+          if (state.lastHandPos.gesture === 'fist' && currentSolidData) {
+            state.sliceOffset = Math.max(-currentSolidData.maxSlice, Math.min(currentSolidData.maxSlice, state.sliceOffset - dy * 3.8));
+            document.getElementById('sliceSlider').value = state.sliceOffset.toFixed(2);
+            document.getElementById('sliceOffsetVal').textContent = state.sliceOffset.toFixed(2);
+            updateCrossSection();
+          }
+        } else if (g === 'peace') {
+          updateGestureBadge('tilt');
+          if (state.lastHandPos.gesture === 'peace') {
+            state.rollDeg = Math.max(-90, Math.min(90, Math.round(state.rollDeg + dx * 180)));
+            state.pitchDeg = Math.max(-90, Math.min(90, Math.round(state.pitchDeg + dy * 180)));
+            document.getElementById('pitchSlider').value = state.pitchDeg; document.getElementById('pitchVal').textContent = state.pitchDeg + '°';
+            document.getElementById('rollSlider').value = state.rollDeg; document.getElementById('rollVal').textContent = state.rollDeg + '°';
+            updateCrossSection();
+          }
+        } else updateGestureBadge('idle');
+
+        state.lastHandPos = { x: state.smoothHandX, y: state.smoothHandY, gesture: g };
+      }
+
+      const isIOSDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+      function showCameraErrorModal(reasonText) {
+        document.getElementById('camErrorReason').textContent = reasonText;
+        const m = document.getElementById('camErrorModal');
+        m.classList.remove('hidden'); m.classList.add('flex');
+      }
+      function hideCameraErrorModal() {
+        const m = document.getElementById('camErrorModal');
+        m.classList.add('hidden'); m.classList.remove('flex');
+      }
+
+      async function requestStreamWithFallback(facing) {
+        const legacyGUM = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia;
+        const callGUM = (c) => {
+          if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return navigator.mediaDevices.getUserMedia(c);
+          if (legacyGUM) return new Promise((res, rej) => legacyGUM.call(navigator, c, res, rej));
+          return Promise.reject(Object.assign(new Error('mediaDevices unavailable'), { name: 'NotSupportedError' }));
+        };
+        const attempts = [
+          { video: { facingMode: { ideal: facing }, width: { ideal: isIOSDevice ? 640 : 1280 }, height: { ideal: isIOSDevice ? 480 : 720 } }, audio: false },
+          { video: { facingMode: facing }, audio: false },
+          { video: true, audio: false }
+        ];
+        let lastErr = null;
+        for (let i = 0; i < attempts.length; i++) {
+          try { return await callGUM(attempts[i]); }
+          catch (e) {
+            lastErr = e;
+            if (e && ['NotAllowedError', 'PermissionDeniedError', 'SecurityError', 'NotSupportedError'].includes(e.name)) throw e;
+          }
+        }
+        throw lastErr || new Error('無法取得鏡頭串流');
+      }
+
+      function openTutorialModal() {
+        const m = document.getElementById('arTutorialModal');
+        document.getElementById('dontShowTutorialChk').checked = state.skipAutoTutorial;
+        m.classList.remove('hidden'); m.classList.add('flex');
+      }
+      function closeTutorialModal() {
+        const m = document.getElementById('arTutorialModal');
+        state.skipAutoTutorial = document.getElementById('dontShowTutorialChk').checked;
+        try { localStorage.setItem('solid_geo_skip_ar_tut', state.skipAutoTutorial ? '1' : '0'); } catch (_) {}
+        m.classList.add('hidden'); m.classList.remove('flex');
+      }
+
+      async function startCamera() {
+        const btn = document.getElementById('cameraToggleBtn'), txt = document.getElementById('cameraBtnText');
+        txt.textContent = '啟動中...';
+        try {
+          if (window.isSecureContext === false) throw Object.assign(new Error('非安全連線'), { name: 'InsecureContextError' });
+          if (state.handStream) { state.handStream.getTracks().forEach(t => t.stop()); state.handStream = null; }
+
+          const stream = await requestStreamWithFallback(state.cameraFacing);
+          state.handStream = stream;
+          videoEl.setAttribute('playsinline', '');
+          videoEl.setAttribute('webkit-playsinline', '');
+          videoEl.setAttribute('autoplay', '');
+          videoEl.muted = true;
+          videoEl.srcObject = stream;
+          videoEl.classList.toggle('rear-cam', state.cameraFacing === 'environment');
+
+          await new Promise((resolve) => {
+            if (videoEl.readyState >= 1 && videoEl.videoWidth > 0) return resolve();
+            const onMeta = () => { videoEl.removeEventListener('loadedmetadata', onMeta); resolve(); };
+            videoEl.addEventListener('loadedmetadata', onMeta);
+            setTimeout(resolve, 1500);
+          });
+          try { await videoEl.play(); } catch (_) {}
+
+          videoEl.classList.add('active'); state.cameraActive = true; state.handBusy = false;
+          btn.className = 'bg-rose-500 hover:bg-rose-400 text-white font-bold rounded-xl px-3.5 py-1.5 text-xs sm:text-sm shadow-lg shadow-rose-500/30 transition flex items-center gap-1.5';
+          document.getElementById('cameraIcon').textContent = '⏹️'; txt.textContent = '關閉鏡頭';
+          ['switchCameraBtn', 'toggleSkeletonBtn', 'arLiveDock'].forEach(id => { const el = document.getElementById(id); el.classList.remove('hidden'); el.classList.add('flex'); });
+          updateGestureBadge('idle');
+
+          if (typeof Hands !== 'undefined') {
+            try {
+              if (!state.handsInstance) {
+                state.handsInstance = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}` });
+                state.handsInstance.setOptions({ maxNumHands: 1, modelComplexity: isIOSDevice ? 0 : 1, minDetectionConfidence: isIOSDevice ? 0.55 : 0.65, minTrackingConfidence: isIOSDevice ? 0.5 : 0.6 });
+                state.handsInstance.onResults(onHandResults);
+              }
+              state.handLoopActive = true; processHandFrame();
+              if (!state.skipAutoTutorial) openTutorialModal(); else showToast('✅ AR 鏡頭與手勢辨識已啟動！');
+            } catch (_) {
+              showToast('📷 鏡頭已開啟（手勢辨識暫不支援此裝置，可用觸控操作立體）');
+            }
+          } else showToast('📷 鏡頭已開啟（手勢套件離線，可使用觸控／滑鼠操作）');
+        } catch (err) {
+          txt.textContent = '開啟鏡頭 (AR手勢)';
+          const name = (err && err.name) || '';
+          const reason = name === 'InsecureContextError' ? '目前網址並非安全連線 (HTTPS)。iPad Safari 規定必須透過 HTTPS 網頁才能開啟鏡頭。'
+            : (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') ? '瀏覽器或嵌入框架（例如 Google Sites 內嵌框）拒絕了相機權限。請在獨立 HTTPS 分頁開啟，並於 Safari 允許相機權限。'
+            : (name === 'NotFoundError' || name === 'DevicesNotFoundError') ? '找不到可用的攝影機裝置。'
+            : (name === 'NotReadableError' || name === 'TrackStartError') ? '相機正被其他應用程式佔用，請先關閉其他使用鏡頭的 App 後重試。'
+            : name === 'NotSupportedError' ? '目前瀏覽器環境未開放相機 API（常見於嵌入式網頁框架或非 HTTPS 頁面）。建議改用 Safari 直接開啟獨立 HTTPS 網址。'
+            : '開啟鏡頭時發生錯誤（' + (name || '未知錯誤') + '），請確認權限或改用 Safari 獨立視窗開啟。';
+          showCameraErrorModal(reason);
+        }
+      }
+
+      async function processHandFrame() {
+        if (!state.handLoopActive || !state.cameraActive) return;
+        if (!state.handBusy && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && state.handsInstance) {
+          state.handBusy = true;
+          try { await state.handsInstance.send({ image: videoEl }); } catch (_) {}
+          finally { state.handBusy = false; }
+        }
+        if (state.handLoopActive) requestAnimationFrame(processHandFrame);
+      }
+
+      function stopCamera() {
+        state.cameraActive = state.handLoopActive = state.handBusy = false; state.lastHandPos = null;
+        if (state.handStream) { state.handStream.getTracks().forEach(t => t.stop()); state.handStream = null; }
+        videoEl.srcObject = null; videoEl.classList.remove('active'); handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+        document.getElementById('cameraToggleBtn').className = 'bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold rounded-xl px-3.5 py-1.5 text-xs sm:text-sm shadow-lg shadow-sky-500/30 transition flex items-center gap-1.5';
+        document.getElementById('cameraIcon').textContent = '📷'; document.getElementById('cameraBtnText').textContent = '開啟鏡頭 (AR手勢)';
+        ['switchCameraBtn', 'toggleSkeletonBtn', 'arLiveDock'].forEach(id => { const el = document.getElementById(id); el.classList.add('hidden'); el.classList.remove('flex'); });
+        updateGestureBadge('mouse'); highlightGestureUI(null); showToast('已切換回滑鼠／觸控互動模式');
+      }
+
+      // Quiz Module
+      const QUIZ_QUESTIONS = [
+        { solid: 'cube', solidName: '正方體', question: '用一個平面切割正方體，以下哪一種截面形狀是「不可能」出現的？', options: ['等邊三角形', '正六邊形', '圓形', '五邊形'], answer: 2, explanation: '正方體的所有表面都是平面，與切割平面相交只會產生直線邊，因此截面必定是多邊形（3至6邊），不可能出現圓形。', demo: { solid: 'cube', preset: 'hexagon' } },
+        { solid: 'sphere', solidName: '球體', question: '無論從任何方向或位置用平面切割一個實心球體，得到的截面形狀必定是？', options: ['橢圓形', '圓形', '等腰三角形', '正方形'], answer: 1, explanation: '球體具有完全對稱性，任何平面與球體相交的截面都是圓形；當切面通過球心時，會得到面積最大的「大圓」。', demo: { solid: 'sphere', pitch: 22, roll: 0, slice: 0.25 } },
+        { solid: 'cylinder', solidName: '圓柱體', question: '用一個與圓柱體底面「斜交」（且不切到上下底面）的平面切割圓柱體，截面形狀是？', options: ['圓形', '橢圓形', '長方形', '梯形'], answer: 1, explanation: '水平切圓柱會得到圓形；但當切面傾斜且只切過側面時，截面會被拉長成為橢圓形。', demo: { solid: 'cylinder', pitch: 38, roll: 0, slice: 0.0 } },
+        { solid: 'cylinder', solidName: '圓柱體', question: '沿著圓柱體的中心軸線垂直切開（切面平行於圓柱軸線），截面是什麼形狀？', options: ['圓形', '梯形', '長方形', '橢圓形'], answer: 2, explanation: '當切割平面平行於圓柱體的高並同時切過上下底面時，截面會形成一個長方形。', demo: { solid: 'cylinder', pitch: 90, roll: 0, slice: 0.0, euler: [0.2, -0.5, 0] } },
+        { solid: 'cone', solidName: '圓錐體', question: '用平面通過圓錐體的「頂點」並垂直於底面切割，截面會是什麼形狀？', options: ['圓形', '等腰三角形', '梯形', '拋物線'], answer: 1, explanation: '通過圓錐頂點與底面圓心的垂直切面，兩條斜邊長度相等，因此必定形成等腰三角形。', demo: { solid: 'cone', pitch: 90, roll: 0, slice: 0.0, euler: [0.18, -0.45, 0] } },
+        { solid: 'pyramid4', solidName: '正四角錐', question: '用平行於底面的平面切割一個正四角錐，得到的截面形狀是？', options: ['三角形', '正方形', '五邊形', '長方形'], answer: 1, explanation: '平行於角錐底面切割時，截面與底面相似；正四角錐的底面是正方形，所以截面也是縮小的正方形。', demo: { solid: 'pyramid4', pitch: 22, roll: 0, slice: -0.2, alignUp: true } },
+        { solid: 'prism6', solidName: '正六角柱', question: '用平行於底面的平面切割一個正六角柱，截面形狀是？', options: ['長方形', '五邊形', '正六邊形', '八邊形'], answer: 2, explanation: '角柱的每一個平行於底面的橫切面，形狀與大小都和底面完全相同，因此正六角柱的橫截面是正六邊形。', demo: { solid: 'prism6', pitch: 22, roll: 0, slice: 0.0, alignUp: true } },
+        { solid: 'cube', solidName: '正方體', question: '一個平面最多能同時切過正方體的多少個面，從而切出邊數最多的截面？', options: ['4 個面（四邊形）', '5 個面（五邊形）', '6 個面（六邊形）', '8 個面（八邊形）'], answer: 2, explanation: '正方體共有 6 個面，一個平面最多能同時與這 6 個面相交，因此截面最多有 6 條邊（六邊形）。', demo: { solid: 'cube', preset: 'hexagon' } }
+      ];
+
+      function getQuizScore() { return QUIZ_QUESTIONS.reduce((s, q, i) => s + (state.quizAnswers[i] === q.answer ? 1 : 0), 0); }
+
+      function renderQuiz() {
+        const total = QUIZ_QUESTIONS.length, score = getQuizScore();
+        document.getElementById('quizMiniScore').textContent = `${score}/${total}`;
+        const qA = document.getElementById('quizQuestionArea'), sA = document.getElementById('quizSummaryArea');
+        if (state.quizIndex >= total) {
+          qA.classList.add('hidden'); sA.classList.remove('hidden');
+          document.getElementById('quizProgressText').textContent = `已完成所有題目・總分：${score}/${total}`;
+          document.getElementById('quizFinalScoreText').textContent = `${score} / ${total}`;
+          document.getElementById('quizFinalComment').textContent = score === total ? '太棒了！你完全掌握了各種柱體、錐體與曲面立體的截面規律！'
+            : score / total >= 0.7 ? '表現優秀！可以點擊不熟悉的立體再親手旋轉切面觀察一次。'
+            : '繼續加油！試著搭配 3D 模型和 2D 投影重新觀察每個立體的切割變化。';
+          return;
+        }
+        qA.classList.remove('hidden'); sA.classList.add('hidden');
+        const q = QUIZ_QUESTIONS[state.quizIndex], chosen = state.quizAnswers[state.quizIndex], ans = chosen !== undefined;
+        document.getElementById('quizProgressText').textContent = `題目 ${state.quizIndex + 1} / ${total}・得分：${score}`;
+        document.getElementById('quizSolidTag').textContent = q.solidName;
+        document.getElementById('quizQuestionText').textContent = q.question;
+        const list = document.getElementById('quizOptionsList'); list.innerHTML = '';
+        const letters = ['A', 'B', 'C', 'D'];
+        q.options.forEach((opt, idx) => {
+          const btn = document.createElement('button'); btn.type = 'button';
+          let cls = 'w-full text-left px-3 py-2 rounded-xl border text-xs sm:text-sm font-medium transition flex items-center gap-2.5 ';
+          cls += !ans ? 'bg-slate-900/75 hover:bg-sky-500/20 border-slate-700 hover:border-sky-400/60 text-slate-100'
+            : idx === q.answer ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 font-bold'
+            : idx === chosen ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+            : 'bg-slate-900/40 border-slate-800 text-slate-400';
+          btn.className = cls;
+          btn.innerHTML = `<span class="w-5 h-5 shrink-0 rounded-md bg-slate-800/90 flex items-center justify-center text-[11px] font-bold">${letters[idx]}</span><span>${opt}</span>`;
+          btn.addEventListener('click', () => {
+            if (state.quizAnswers[state.quizIndex] !== undefined) return;
+            state.quizAnswers[state.quizIndex] = idx; renderQuiz();
+            showToast(idx === q.answer ? '✅ 答對了！' : '❌ 再看看解析，或按「在 3D 中示範驗證」觀察！');
+          });
+          list.appendChild(btn);
+        });
+        const fb = document.getElementById('quizFeedbackBox');
+        if (ans) {
+          const ok = chosen === q.answer;
+          fb.className = 'rounded-xl p-2.5 text-xs leading-relaxed border ' + (ok ? 'bg-emerald-500/15 border-emerald-400/40' : 'bg-rose-500/15 border-rose-400/40');
+          document.getElementById('quizFeedbackTitle').textContent = ok ? '✅ 回答正確！' : `❌ 正確答案是 ${letters[q.answer]}（${q.options[q.answer]}）`;
+          document.getElementById('quizFeedbackTitle').className = 'font-bold mb-1 ' + (ok ? 'text-emerald-300' : 'text-rose-300');
+          document.getElementById('quizExplanationText').textContent = q.explanation;
+        } else fb.classList.add('hidden');
+        document.getElementById('quizPrevBtn').disabled = state.quizIndex === 0;
+        document.getElementById('quizNextBtn').textContent = state.quizIndex === total - 1 ? '查看成績 🏆' : '下一題 →';
+      }
+
+      function applyQuizDemo() {
+        const q = QUIZ_QUESTIONS[state.quizIndex]; if (!q || !q.demo) return;
+        const d = q.demo; if (d.preset) { applyPreset(d.preset); return; }
+        state.solidType = d.solid; document.getElementById('solidSelect').value = d.solid; rebuildSolid(d.solid);
+        if (d.alignUp) {
+          const spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), -0.45);
+          const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0), THREE.MathUtils.degToRad(d.pitch || 22));
+          state.targetQuat.copy(tilt).multiply(spin);
+        } else if (d.euler) state.targetQuat.setFromEuler(new THREE.Euler(d.euler[0], d.euler[1], d.euler[2], 'YXZ'));
+        else state.targetQuat.setFromEuler(new THREE.Euler(0.22, -0.45, 0, 'YXZ'));
+        state.pitchDeg = d.pitch !== undefined ? d.pitch : 22; state.rollDeg = d.roll || 0; state.sliceOffset = d.slice || 0;
+        document.getElementById('pitchSlider').value = state.pitchDeg; document.getElementById('pitchVal').textContent = state.pitchDeg + '°';
+        document.getElementById('rollSlider').value = state.rollDeg; document.getElementById('rollVal').textContent = state.rollDeg + '°';
+        document.getElementById('sliceSlider').value = state.sliceOffset.toFixed(2); document.getElementById('sliceOffsetVal').textContent = state.sliceOffset.toFixed(2);
+        updateCrossSection(); showToast(`🔍 已在 3D 舞台載入「${q.solidName}」截面示範`);
+      }
+
+      function toggleQuizPanel(force) {
+        const p = document.getElementById('quizPanel');
+        state.quizOpen = force !== undefined ? force : !state.quizOpen;
+        p.classList.toggle('hidden', !state.quizOpen); p.classList.toggle('flex', state.quizOpen);
+        if (state.quizOpen) renderQuiz();
+        updateStageOffset();
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast'); el.textContent = msg;
+        el.classList.remove('opacity-0', 'translate-y-3'); el.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.classList.remove('opacity-100', 'translate-y-0'); el.classList.add('opacity-0', 'translate-y-3'); }, 3200);
+      }
+
+      document.getElementById('cameraToggleBtn').addEventListener('click', () => state.cameraActive ? stopCamera() : startCamera());
+      document.getElementById('switchCameraBtn').addEventListener('click', () => {
+        state.cameraFacing = state.cameraFacing === 'user' ? 'environment' : 'user';
+        showToast(state.cameraFacing === 'user' ? '🔄 切換至前置鏡頭' : '🔄 切換至後置鏡頭');
+        startCamera();
+      });
+      document.getElementById('closeCamErrorBtn').addEventListener('click', hideCameraErrorModal);
+      document.getElementById('dismissCamErrorBtn').addEventListener('click', hideCameraErrorModal);
+      document.getElementById('retryCameraBtn').addEventListener('click', () => { hideCameraErrorModal(); startCamera(); });
+
+      document.getElementById('openTutorialBtn').addEventListener('click', openTutorialModal);
+      document.getElementById('closeTutorialTopBtn').addEventListener('click', closeTutorialModal);
+      document.getElementById('startArAfterTutorialBtn').addEventListener('click', closeTutorialModal);
+      document.getElementById('quizToggleBtn').addEventListener('click', () => toggleQuizPanel());
+      document.getElementById('closeQuizBtn').addEventListener('click', () => toggleQuizPanel(false));
+      document.getElementById('quizPrevBtn').addEventListener('click', () => { if (state.quizIndex > 0) { state.quizIndex--; renderQuiz(); } });
+      document.getElementById('quizNextBtn').addEventListener('click', () => { if (state.quizIndex < QUIZ_QUESTIONS.length) { state.quizIndex++; renderQuiz(); } });
+      document.getElementById('quizResetBtn').addEventListener('click', () => { state.quizAnswers = {}; state.quizIndex = 0; renderQuiz(); showToast('↺ 已重設測驗題目'); });
+      document.getElementById('quizRestartFromSummaryBtn').addEventListener('click', () => { state.quizAnswers = {}; state.quizIndex = 0; renderQuiz(); });
+      document.getElementById('quizDemoBtn').addEventListener('click', applyQuizDemo);
+      document.getElementById('togglePlaneBtn').addEventListener('click', e => {
+        state.showPlane = !state.showPlane; e.currentTarget.classList.toggle('text-sky-200', state.showPlane); e.currentTarget.classList.toggle('text-slate-400', !state.showPlane); updateCrossSection();
+      });
+      document.getElementById('toggleSkeletonBtn').addEventListener('click', e => {
+        state.showSkeleton = !state.showSkeleton; e.currentTarget.classList.toggle('text-sky-300', state.showSkeleton); e.currentTarget.classList.toggle('text-slate-400', !state.showSkeleton);
+        if (!state.showSkeleton) handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+      });
+      document.getElementById('solidSelect').addEventListener('change', e => { state.solidType = e.target.value; rebuildSolid(state.solidType); });
+      document.getElementById('sliceSlider').addEventListener('input', e => { state.sliceOffset = parseFloat(e.target.value); document.getElementById('sliceOffsetVal').textContent = state.sliceOffset.toFixed(2); updateCrossSection(); });
+      document.getElementById('pitchSlider').addEventListener('input', e => { state.pitchDeg = parseInt(e.target.value, 10); document.getElementById('pitchVal').textContent = state.pitchDeg + '°'; updateCrossSection(); });
+      document.getElementById('rollSlider').addEventListener('input', e => { state.rollDeg = parseInt(e.target.value, 10); document.getElementById('rollVal').textContent = state.rollDeg + '°'; updateCrossSection(); });
+      document.getElementById('toggleTiltPanelBtn').addEventListener('click', () => {
+        const hidden = document.getElementById('tiltPanel').classList.toggle('hidden');
+        document.getElementById('tiltChevron').style.transform = hidden ? 'rotate(0deg)' : 'rotate(180deg)';
+      });
+      document.getElementById('collapseHudBtn').addEventListener('click', e => {
+        e.currentTarget.textContent = document.getElementById('hudCard').classList.toggle('hidden') ? '展開' : '收合';
+      });
+
+      const PRESETS = {
+        triangle: '三角形截面（切過正方體一個頂角）', square: '正方形截面（平行於底面切割）',
+        rectangle: '長方形截面（沿對角斜切兩條對邊）', trapezoid: '梯形截面（切過一組平行面與相鄰面）',
+        pentagon: '五邊形截面（切過正方體五個面）', hexagon: '正六邊形截面（經過中心並切過六條稜邊中點）'
+      };
+      function applyPreset(key) {
+        if (state.solidType !== 'cube') { state.solidType = 'cube'; document.getElementById('solidSelect').value = 'cube'; rebuildSolid('cube'); }
+        if (!PRESETS[key]) return;
+        if (key === 'square') {
+          state.targetQuat.setFromAxisAngle(new THREE.Vector3(1,0,0), THREE.MathUtils.degToRad(22)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), -0.52));
+          state.pitchDeg = 22; state.rollDeg = 0; state.sliceOffset = 0;
+        } else if (key === 'hexagon' || key === 'triangle') {
+          state.targetQuat.setFromUnitVectors(new THREE.Vector3(1,1,1).normalize(), new THREE.Vector3(0,1,0));
+          state.targetQuat.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0), 0.35));
+          state.pitchDeg = 20; state.rollDeg = 0; state.sliceOffset = key === 'hexagon' ? 0 : 0.72;
+        } else {
+          const vecs = { rectangle: [0,1,1], trapezoid: [0,1,0.55], pentagon: [0.45,1,0.7] };
+          const slices = { rectangle: 0, trapezoid: 0.52, pentagon: 0.32 };
+          state.targetQuat.setFromUnitVectors(new THREE.Vector3(...vecs[key]).normalize(), new THREE.Vector3(0,1,0));
+          state.targetQuat.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), -0.48)).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0), 0.28));
+          state.pitchDeg = 16; state.rollDeg = 0; state.sliceOffset = slices[key];
+        }
+        document.getElementById('pitchSlider').value = state.pitchDeg; document.getElementById('pitchVal').textContent = state.pitchDeg + '°';
+        document.getElementById('rollSlider').value = state.rollDeg; document.getElementById('rollVal').textContent = state.rollDeg + '°';
+        document.getElementById('sliceSlider').value = state.sliceOffset.toFixed(2); document.getElementById('sliceOffsetVal').textContent = state.sliceOffset.toFixed(2);
+        showToast('✨ ' + PRESETS[key]);
+      }
+
+      document.querySelectorAll('.preset-btn').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+      document.getElementById('resetViewBtn').addEventListener('click', () => applyPreset('triangle'));
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight); resizeHandCanvas(); updateStageOffset();
+      });
+
+      function animate() {
+        requestAnimationFrame(animate);
+        if (!state.isDragging && (Math.abs(state.rotVelX) > 0.05 || Math.abs(state.rotVelY) > 0.05)) {
+          rotateSolidByDelta(state.rotVelX, state.rotVelY); state.rotVelX *= 0.90; state.rotVelY *= 0.90;
+        }
+        const prevQ = solidGroup.quaternion.clone();
+        solidGroup.quaternion.slerp(state.targetQuat, 0.18);
+        if (prevQ.angleTo(solidGroup.quaternion) > 1e-4) updateCrossSection();
+        renderer.render(scene, camera);
+      }
+
+      rebuildSolid('cube'); applyPreset('triangle'); solidGroup.quaternion.copy(state.targetQuat);
+      updateCrossSection(); renderQuiz(); animate();
+    })();
+  </script>
+</body>
+</html>
